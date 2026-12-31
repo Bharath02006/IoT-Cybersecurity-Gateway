@@ -12,20 +12,11 @@ The findings are screening indicators. Unknown traffic is not automatically clas
 
 ## Architecture and data flow
 
-```text
-ESP32-1 + W5500
-    └── HTTP POST /data (sample JSON telemetry, every 5 seconds) ──┐
-                                                                   v
-Windows gateway host                                            Flask app
-    ├── Scapy/Npcap on the configured capture adapter                ├── telemetry validation
-    ├── Windows capture-adapter counters                             ├── device/policy evaluation
-    └── ESP32-2 serial or optional TCP bridge ───────────────────────┤
-                                                                     ├── rule and heuristic analysis
-                                                                     └── /api/dashboard ──> browser UI
+### System architecture diagram
 
-ESP32-2 buttons ── JSONL over USB serial ──> gateway
-ESP32-2 LEDs/buzzer <── validated indicator commands ── gateway
-```
+![IoT Cybersecurity Gateway system architecture, with network monitoring and ESP32-2 hardware control shown as separate flows](docs/images/system-architecture.png)
+
+The blue path represents captured Ethernet traffic on the configured adapter; the teal path is ESP32-1 application-level sample telemetry sent by HTTP. Purple paths show the separate ESP32-2 hardware-control channel over USB serial, with a dashed optional route through the existing serial-to-TCP bridge client.
 
 1. **ESP32-1 telemetry:** The W5500 obtains an address using DHCP. The sketch sends a fixed JSON sample (`device`, `packet_size`, `port`, and `frequency`) to the gateway over HTTP every five seconds. These fields are application-level sample values; they are not measurements of captured Ethernet traffic.
 2. **Traffic observation:** The gateway resolves and verifies the configured capture adapter, captures packets using Scapy/Npcap, and forms five-second observation windows. Windows interface counters are also read for adapter-level measurements.
