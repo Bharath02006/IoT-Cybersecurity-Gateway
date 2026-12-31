@@ -218,6 +218,12 @@ The dashboard is served at `/` and refreshes from `/api/dashboard`. It includes:
 
 Dashboard histories and packet events are bounded in-memory state; the project does not configure a persistent database.
 
+## Dashboard Preview
+
+![IoT Cybersecurity Gateway dashboard preview with synthetic sample data](docs/images/dashboard-demo.png)
+
+This screenshot contains synthetic sample data for preview purposes only; it does not show live gateway telemetry.
+
 ## Project structure
 
 ```text
