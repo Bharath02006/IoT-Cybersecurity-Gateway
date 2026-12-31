@@ -106,6 +106,7 @@ Compile and upload the sketches from the corresponding firmware directories:
 - `firmware/esp32_2_mitigation/esp32_2_mitigation.ino`
 
 The `esp32_2_buzzer_gpio_test` sketch is a temporary buzzer-only test, not the normal ESP32-2 firmware.
+Before uploading ESP32-1 firmware, configure its telemetry token as described below. An existing ESP32-1 build without that token will receive HTTP 401 responses until it is rebuilt and reflashed.
 
 ### Configure the gateway
 
@@ -121,6 +122,11 @@ The Python gateway reads these variables from its process environment at startup
 | `GATEWAY_ADAPTER_NAME` | Required Windows capture adapter name |
 | `GATEWAY_ADAPTER_DESCRIPTION` | Required Windows capture adapter description |
 | `GATEWAY_ADAPTER_INDEX` | Required positive Windows interface index |
+| `GATEWAY_AUTH_TOKEN` | Required operator/dashboard credential, at least 32 characters |
+| `GATEWAY_ESP32_TOKEN` | Required ESP32-1 telemetry bearer token, at least 32 characters |
+| `GATEWAY_BRIDGE_TOKEN` | Required optional TCP bridge credential, at least 32 characters |
+| `GATEWAY_BIND_HOST` | Flask bind IPv4 address; defaults to `127.0.0.1` |
+| `GATEWAY_BRIDGE_HOST` | TCP bridge bind IPv4 address; defaults to `127.0.0.1` |
 
 IP values must be valid IPv4 addresses and belong to the configured CIDR. MAC values may use colon or hyphen separators. Discover your adapter and set its identity in PowerShell:
 
@@ -143,6 +149,33 @@ $env:GATEWAY_ESP32_IP = Read-Host "ESP32-1 current IPv4 address"
 
 If the ESP32 uses a non-default MAC, also set `GATEWAY_ESP32_MAC`. Confirm the selected IPv4 address and subnet match the lab network. A `.env` file is ignored by Git but is **not** loaded automatically.
 
+Generate three independent credentials in PowerShell. Keep these environment variables in the same shell used to start the gateway:
+
+```powershell
+$env:GATEWAY_AUTH_TOKEN = (python -c "import secrets; print(secrets.token_urlsafe(32))")
+$env:GATEWAY_ESP32_TOKEN = (python -c "import secrets; print(secrets.token_urlsafe(32))")
+$env:GATEWAY_BRIDGE_TOKEN = (python -c "import secrets; print(secrets.token_urlsafe(32))")
+$authBytes = [Text.Encoding]::ASCII.GetBytes("gateway:$env:GATEWAY_AUTH_TOKEN")
+$AuthHeaders = @{ Authorization = "Basic $([Convert]::ToBase64String($authBytes))" }
+```
+
+The dashboard and operator routes use HTTP Basic authentication with username `gateway` and the `GATEWAY_AUTH_TOKEN` value as the password. Browsers prompt when opening the dashboard; same-origin dashboard API requests then use that browser credential. ESP32-1 uses a separate Bearer token. To make it available to the sketch without committing it, create the ignored local header:
+
+```powershell
+@"
+#pragma once
+#define GATEWAY_ESP32_TOKEN "$env:GATEWAY_ESP32_TOKEN"
+"@ | Set-Content -Encoding ascii .\firmware\esp32_1_monitor\gateway_esp32_secrets.h
+```
+
+Rebuild and reflash ESP32-1 after creating this header. The sketch keeps the existing `/data` endpoint, telemetry JSON, five-second interval, W5500 behavior, and hardware pins. If no valid token is configured, telemetry is skipped and reported on the serial console. The header is excluded by `.gitignore`.
+
+The optional TCP bridge uses mutual nonce-based HMAC-SHA256 authentication with `GATEWAY_BRIDGE_TOKEN`; the token itself is not sent during its handshake. Each TCP JSONL frame is then HMAC-protected with a direction-specific session key and monotonic sequence number, so unauthenticated, altered, or replayed frames are rejected. The bridge client must have the same token in its environment. ESP32-2 firmware and its USB serial JSONL protocol are unchanged.
+
+The Flask dashboard and TCP bridge bind only to localhost by default. To explicitly allow other machines to connect, set `GATEWAY_BIND_HOST` and/or `GATEWAY_BRIDGE_HOST` to a specific IPv4 address or `0.0.0.0` before starting the gateway. Remote HTTP access sends Basic credentials and ESP32 telemetry uses bearer authentication over HTTP, which does not encrypt traffic. The bridge's mutual authentication and frame integrity do not encrypt its data stream. Use a trusted network or VPN; for remote web access, place the gateway behind TLS, and do not expose these ports directly to the public Internet.
+
+Because ESP32-1 sends telemetry over Ethernet, set `GATEWAY_BIND_HOST` to the gateway's Ethernet IPv4 address (or deliberately to `0.0.0.0` with suitable firewall restrictions) when enabling that connection. The default `127.0.0.1` binding serves only clients on the gateway host.
+
 For the ESP32-1 firmware, `GATEWAY_BACKEND_IP` and `GATEWAY_ESP32_MAC` are compile-time definitions. The sketch retains the current values as fallbacks; override them with compiler definitions or edit the corresponding `#ifndef` defaults when compiling for a different network/device.
 
 ### Start the gateway
@@ -151,9 +184,7 @@ For the ESP32-1 firmware, `GATEWAY_BACKEND_IP` and `GATEWAY_ESP32_MAC` are compi
 python -m gateway.receiver
 ```
 
-This starts the Flask server on port `5000`, starts the ESP32-2 TCP bridge listener on port `5001`, and attempts to start Scapy capture and monitoring. Open `http://127.0.0.1:5000/` on the gateway host to view the dashboard. If the adapter cannot be verified or Npcap is unavailable, monitoring will report an error rather than silently treating the capture as healthy.
-
-The server binds to all host interfaces and the bridge has no authentication. Run them only on a trusted lab network and do not expose these ports to the public Internet.
+This starts the Flask server on port `5000`, starts the ESP32-2 TCP bridge listener on port `5001`, and attempts to start Scapy capture and monitoring. Open `http://127.0.0.1:5000/` on the gateway host and authenticate as `gateway` with `GATEWAY_AUTH_TOKEN`. If the adapter cannot be verified or Npcap is unavailable, monitoring will report an error rather than silently treating the capture as healthy.
 
 ### Create a local Scapy baseline
 
@@ -163,13 +194,15 @@ With the gateway running, start collection from the gateway host (the endpoint i
 
 ```powershell
 Invoke-RestMethod -Method Post `
-  -Uri "http://127.0.0.1:5000/api/baseline/scapy-flow/collect"
+  -Uri "http://127.0.0.1:5000/api/baseline/scapy-flow/collect" `
+  -Headers $AuthHeaders
 ```
 
 Collection takes 100 seconds and requests twenty five-second samples. Check its status with:
 
 ```powershell
-Invoke-RestMethod -Uri "http://127.0.0.1:5000/api/baseline/scapy-flow/status"
+Invoke-RestMethod -Uri "http://127.0.0.1:5000/api/baseline/scapy-flow/status" `
+  -Headers $AuthHeaders
 ```
 
 The output is written to `data/baseline/local_adapter_scapy_flow_quiet.csv`, which is ignored by Git. The collector requires an available, verified capture interface and does not overwrite an existing baseline. The published baseline CSVs use synthetic adapter labels and identifiers; collect local quiet baselines for the actual adapter before relying on baseline-derived rate thresholds.
@@ -183,6 +216,7 @@ $body = @{ port = "COM4" } | ConvertTo-Json
 Invoke-RestMethod -Method Post `
   -Uri "http://127.0.0.1:5000/api/esp32-2/connect" `
   -ContentType "application/json" `
+  -Headers $AuthHeaders `
   -Body $body
 ```
 
@@ -190,10 +224,19 @@ For ESP32-2 attached to a separate computer, run the bridge client there (instal
 
 ```powershell
 $GatewayHost = Read-Host "Gateway host name or IP"
+$secureBridgeToken = Read-Host "Enter the gateway's GATEWAY_BRIDGE_TOKEN" -AsSecureString
+$tokenPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureBridgeToken)
+try {
+    $env:GATEWAY_BRIDGE_TOKEN = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tokenPointer)
+}
+finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($tokenPointer)
+    $secureBridgeToken.Dispose()
+}
 python tools\esp32_2_bridge_client.py --serial-port COM4 --host $GatewayHost
 ```
 
-The bridge client reconnects to the gateway's TCP port `5001`.
+Enter the same token configured in the gateway process when prompted. This sets the environment variable only for the current PowerShell session and its child process. The bridge client reconnects to the gateway's TCP port `5001`; to allow a remote client, configure `GATEWAY_BRIDGE_HOST` on the gateway to its LAN address or `0.0.0.0`. Keep the connection on a trusted network or VPN.
 
 ## Dashboard
 
@@ -274,6 +317,9 @@ $env:GATEWAY_LAPTOP_MAC = "02:00:00:00:00:01"
 $env:GATEWAY_ADAPTER_NAME = "Test Ethernet Adapter"
 $env:GATEWAY_ADAPTER_DESCRIPTION = "Synthetic Ethernet Adapter"
 $env:GATEWAY_ADAPTER_INDEX = "42"
+$env:GATEWAY_AUTH_TOKEN = "test-admin-token-for-local-tests-000000000000"
+$env:GATEWAY_ESP32_TOKEN = "test-esp32-token-for-local-tests-000000000000"
+$env:GATEWAY_BRIDGE_TOKEN = "test-bridge-token-for-local-tests-000000000000"
 python -m unittest discover -s tests -p "test_*.py"
 ```
 
@@ -285,4 +331,4 @@ Run the dashboard JavaScript tests with Node.js:
 node tests\test_dashboard.js
 ```
 
-The Python suite includes firmware-safety checks for ESP32-2. Actual firmware compilation and hardware behavior still require the appropriate Arduino board packages, libraries, boards, and connected hardware.
+The Python suite uses synthetic credentials and includes HTTP authorization, bridge mutual-authentication, frame-integrity/replay checks, and firmware-safety checks. Actual firmware compilation and hardware behavior still require the appropriate Arduino board packages, libraries, boards, and connected hardware.

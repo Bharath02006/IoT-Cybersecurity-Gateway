@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from queue import Empty, Queue
+import base64
 import re
 import unittest
 from threading import Event
@@ -407,6 +408,48 @@ class ReceiverApiTests(unittest.TestCase):
             receiver._SECURITY_ALERT_HISTORY.clear()
             receiver._ACTIVE_SECURITY_ALERT_RULES.clear()
         self.client = receiver.app.test_client()
+        basic_credentials = base64.b64encode(
+            f"gateway:{receiver.GATEWAY_AUTH_TOKEN}".encode("utf-8")
+        ).decode("ascii")
+        self.client.environ_base["HTTP_AUTHORIZATION"] = (
+            f"Basic {basic_credentials}"
+        )
+
+    def test_dashboard_and_control_routes_require_operator_authentication(self):
+        unauthenticated = receiver.app.test_client()
+        for method, path, kwargs in (
+            (unauthenticated.get, "/", {}),
+            (unauthenticated.get, "/api/dashboard", {}),
+            (
+                unauthenticated.post,
+                "/api/monitoring/start",
+                {"json": {"window_seconds": 5}},
+            ),
+        ):
+            with self.subTest(path=path):
+                response = method(path, **kwargs)
+                self.assertEqual(response.status_code, 401)
+                self.assertIn("Basic", response.headers["WWW-Authenticate"])
+
+        self.assertEqual(
+            self.client.get("/api/dashboard").status_code,
+            200,
+        )
+
+    def test_telemetry_requires_its_own_bearer_token(self):
+        unauthenticated = receiver.app.test_client()
+        self.assertEqual(
+            unauthenticated.post("/data", json={"device": "ESP32-1"}).status_code,
+            401,
+        )
+
+        admin_header = self.client.environ_base["HTTP_AUTHORIZATION"]
+        admin_response = receiver.app.test_client().post(
+            "/data",
+            json={"device": "ESP32-1"},
+            headers={"Authorization": admin_header},
+        )
+        self.assertEqual(admin_response.status_code, 401)
 
     def test_scapy_baseline_endpoints_reject_non_loopback_requests(self):
         for method, path in (
@@ -1858,6 +1901,7 @@ class ReceiverApiTests(unittest.TestCase):
     def test_existing_esp32_post_format_is_validated_and_retained(self):
         response = self.client.post(
             "/data",
+            headers={"Authorization": f"Bearer {receiver.ESP32_TELEMETRY_TOKEN}"},
             json={
                 "device": "ESP32-1",
                 "packet_size": 120,
@@ -1874,6 +1918,7 @@ class ReceiverApiTests(unittest.TestCase):
     def test_invalid_telemetry_is_rejected(self):
         invalid = self.client.post(
             "/data",
+            headers={"Authorization": f"Bearer {receiver.ESP32_TELEMETRY_TOKEN}"},
             json={"device": "ESP32-2", "packet_size": 120, "port": 80, "frequency": 5},
         )
         self.assertEqual(invalid.status_code, 400)

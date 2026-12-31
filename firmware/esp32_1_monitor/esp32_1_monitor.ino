@@ -1,6 +1,10 @@
 #include <SPI.h>
 #include <Ethernet.h>
 
+#if __has_include("gateway_esp32_secrets.h")
+#include "gateway_esp32_secrets.h"
+#endif
+
 // ESP32 VSPI wiring to the W5500.
 const int W5500_SCK_PIN = 18;
 const int W5500_MISO_PIN = 19;
@@ -20,9 +24,13 @@ const unsigned long HTTP_TIMEOUT_MS = 3000;
 #ifndef GATEWAY_BACKEND_IP
 #define GATEWAY_BACKEND_IP IPAddress(192, 0, 2, 1)
 #endif
+#ifndef GATEWAY_ESP32_TOKEN
+#define GATEWAY_ESP32_TOKEN ""
+#endif
 
 byte macAddress[] = GATEWAY_ESP32_MAC;
 const IPAddress backendIp = GATEWAY_BACKEND_IP;
+const char telemetryToken[] = GATEWAY_ESP32_TOKEN;
 
 // Keep the existing telemetry format unchanged.
 const char TELEMETRY_JSON[] =
@@ -125,6 +133,10 @@ bool postTelemetryOnce() {
     Serial.println("HTTP: skipped; Ethernet has no DHCP lease.");
     return false;
   }
+  if (sizeof(telemetryToken) <= 32) {
+    Serial.println("HTTP: skipped; configure GATEWAY_ESP32_TOKEN in gateway_esp32_secrets.h.");
+    return false;
+  }
 
   EthernetClient client;
   client.setTimeout(HTTP_TIMEOUT_MS);
@@ -146,6 +158,9 @@ bool postTelemetryOnce() {
   client.print(backendIp);
   client.print(":");
   client.print(BACKEND_PORT);
+  client.print("\r\n");
+  client.print("Authorization: Bearer ");
+  client.print(telemetryToken);
   client.print("\r\n");
   client.print("Content-Type: application/json\r\n");
   client.print("Content-Length: ");

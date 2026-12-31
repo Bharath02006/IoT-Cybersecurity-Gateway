@@ -5,6 +5,15 @@ import json
 import socket
 import sys
 import threading
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from gateway.bridge_auth import (
+    MAX_BRIDGE_FRAME_BYTES,
+    AuthenticatedLineCodec,
+    authenticate_client_side,
+)
+from gateway.security_config import configured_secret
 
 
 MAX_LINE_BYTES = 4096
@@ -63,7 +72,8 @@ def _serial_to_socket(serial_port, state, state_lock, send_lock, stop_event):
         message = _json_message(line)
         with state_lock:
             connection = state["socket"]
-        if connection is None:
+            codec = state["codec"]
+        if connection is None or codec is None:
             if message is not None and message.get("type") == "command_ack":
                 print(
                     "ESP32-2 ACK not forwarded: TCP bridge is disconnected "
@@ -74,7 +84,7 @@ def _serial_to_socket(serial_port, state, state_lock, send_lock, stop_event):
             continue
         try:
             with send_lock:
-                connection.sendall(line)
+                connection.sendall(codec.encode(line))
             if message is not None and message.get("type") == "command_ack":
                 print(
                     "Forwarded ESP32-2 ACK to backend "
@@ -93,7 +103,12 @@ def _serial_to_socket(serial_port, state, state_lock, send_lock, stop_event):
             connection.close()
 
 
-def _socket_to_serial(connection, serial_port, write_lock):
+def _socket_to_serial(
+    connection,
+    codec: AuthenticatedLineCodec,
+    serial_port,
+    write_lock,
+):
     pending = bytearray()
     while True:
         try:
@@ -103,12 +118,13 @@ def _socket_to_serial(connection, serial_port, write_lock):
         if not chunk:
             raise ConnectionError("backend closed the bridge connection")
         pending.extend(chunk)
-        if len(pending) > MAX_LINE_BYTES and b"\n" not in pending:
-            raise ValueError("backend line exceeds 4096 bytes")
+        if len(pending) > MAX_BRIDGE_FRAME_BYTES and b"\n" not in pending:
+            raise ValueError("backend frame exceeds the size limit")
         while b"\n" in pending:
             end = pending.index(b"\n") + 1
-            line = bytes(pending[:end])
+            frame = bytes(pending[:end])
             del pending[:end]
+            line = codec.decode(frame)
             if len(line) > MAX_LINE_BYTES:
                 raise ValueError("backend line exceeds 4096 bytes")
             if not _valid_indicator_command(line):
@@ -137,6 +153,7 @@ def _socket_to_serial(connection, serial_port, write_lock):
 
 
 def run(serial_name, host, bridge_port):
+    bridge_token = configured_secret("GATEWAY_BRIDGE_TOKEN")
     try:
         import serial
     except ImportError as error:
@@ -146,7 +163,7 @@ def run(serial_name, host, bridge_port):
         ) from error
 
     serial_port = serial.Serial(serial_name, 115200, timeout=0.25)
-    state = {"socket": None}
+    state = {"socket": None, "codec": None}
     state_lock = threading.Lock()
     send_lock = threading.Lock()
     write_lock = threading.Lock()
@@ -161,23 +178,28 @@ def run(serial_name, host, bridge_port):
     print(f"Opened {serial_name} at 115200 baud; bridging to {host}:{bridge_port}")
     try:
         while not stop_event.is_set():
+            connection = None
             try:
                 connection = socket.create_connection((host, bridge_port), timeout=5)
+                codec = authenticate_client_side(connection, bridge_token)
                 connection.settimeout(1.0)
                 with state_lock:
                     state["socket"] = connection
+                    state["codec"] = codec
                 print(f"Connected to backend {host}:{bridge_port}")
-                try:
-                    _socket_to_serial(connection, serial_port, write_lock)
-                finally:
+                _socket_to_serial(connection, codec, serial_port, write_lock)
+            except (OSError, PermissionError, RuntimeError, ValueError) as error:
+                if not stop_event.is_set():
+                    print(f"Bridge disconnected: {error}; retrying", file=sys.stderr)
+            finally:
+                if connection is not None:
                     with state_lock:
                         if state["socket"] is connection:
                             state["socket"] = None
+                            state["codec"] = None
                     connection.close()
-            except (OSError, ValueError) as error:
-                if not stop_event.is_set():
-                    print(f"Bridge disconnected: {error}; retrying", file=sys.stderr)
-                    stop_event.wait(RECONNECT_SECONDS)
+            if not stop_event.is_set():
+                stop_event.wait(RECONNECT_SECONDS)
     except KeyboardInterrupt:
         pass
     finally:
@@ -185,6 +207,7 @@ def run(serial_name, host, bridge_port):
         with state_lock:
             connection = state["socket"]
             state["socket"] = None
+            state["codec"] = None
         if connection is not None:
             connection.close()
         serial_port.close()

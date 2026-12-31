@@ -49,9 +49,19 @@ from gateway.rules import (
 )
 from gateway.serial_manager import Esp32SerialManager, SerialManagerError
 from gateway.esp32_bridge import Esp32BridgeServer, DEFAULT_BRIDGE_PORT
+from gateway.security import (
+    authentication_required_response,
+    request_is_authorized,
+)
+from gateway.security_config import configured_ipv4, configured_secret
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+GATEWAY_AUTH_TOKEN = configured_secret("GATEWAY_AUTH_TOKEN")
+ESP32_TELEMETRY_TOKEN = configured_secret("GATEWAY_ESP32_TOKEN")
+BRIDGE_AUTH_TOKEN = configured_secret("GATEWAY_BRIDGE_TOKEN")
+GATEWAY_BIND_HOST = configured_ipv4("GATEWAY_BIND_HOST", "127.0.0.1")
+BRIDGE_BIND_HOST = configured_ipv4("GATEWAY_BRIDGE_HOST", "127.0.0.1")
 TELEMETRY_STALE_SECONDS = 15
 OBSERVATION_STALE_SECONDS = 120
 MONITORING_MAX_WINDOW_SECONDS = 10
@@ -87,6 +97,26 @@ app = Flask(
     static_folder=str(PROJECT_ROOT / "static"),
 )
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
+
+
+@app.before_request
+def require_request_authentication():
+    if request.endpoint == "receive_telemetry":
+        if request_is_authorized(ESP32_TELEMETRY_TOKEN):
+            return None
+        return authentication_required_response(
+            'Bearer realm="ESP32 telemetry"'
+        )
+
+    if request.endpoint is None or request_is_authorized(
+        GATEWAY_AUTH_TOKEN,
+        allow_basic=True,
+    ):
+        return None
+    return authentication_required_response(
+        'Basic realm="IoT Cybersecurity Gateway"'
+    )
+
 
 _STATE_LOCK = Lock()
 _DEVICE_INVENTORY = DeviceInventory()
@@ -174,7 +204,11 @@ _ESP32_2_SERIAL_MANAGER = Esp32SerialManager(
     button_event_callback=_on_esp32_2_button_event,
     command_ack_callback=_on_esp32_2_command_ack,
 )
-_ESP32_2_BRIDGE_SERVER = Esp32BridgeServer(_ESP32_2_SERIAL_MANAGER)
+_ESP32_2_BRIDGE_SERVER = Esp32BridgeServer(
+    _ESP32_2_SERIAL_MANAGER,
+    host=BRIDGE_BIND_HOST,
+    auth_token=BRIDGE_AUTH_TOKEN,
+)
 _LIVE_PACKET_CAPTURE = LivePacketCapture()
 _MONITOR_EVENT_CURSOR = 0
 atexit.register(_LIVE_PACKET_CAPTURE.stop)
@@ -2205,10 +2239,8 @@ def stop_monitoring():
         ), 202
 
 
-@app.route("/", defaults={"path": ""}, methods=["POST"])
-@app.route("/<path:path>", methods=["POST"])
-def receive_telemetry(**_route_args):
-    del _route_args
+@app.post("/data")
+def receive_telemetry():
     if not request.is_json:
         return jsonify(error="Content-Type must be application/json"), 400
     try:
@@ -2324,4 +2356,4 @@ def start_backend_services():
 if __name__ == "__main__":
     print("Cybersecurity receiver and dashboard running on port 5000...")
     start_backend_services()
-    app.run(host="0.0.0.0", port=5000, threaded=True)
+    app.run(host=GATEWAY_BIND_HOST, port=5000, threaded=True)
