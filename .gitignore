@@ -1,0 +1,45 @@
+# Python environments and bytecode
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+node_modules/
+
+# Test, type-check, and lint caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local configuration and logs
+.env
+.env.*
+!.env.example
+*.log
+*.tmp
+*.bak
+~$*
+
+# Captures and generated runtime data
+*.etl
+*.pcap
+*.pcapng
+data/logs/
+data/models/
+data/training/
+
+# Local or duplicate project artifacts
+/tools/esp32_2_bridge_client.zip
+/ppt_code_snippets.txt
+/data/baseline/local_adapter_quiet.csv
+/data/baseline/local_adapter_flow_quiet.csv
+/data/baseline/local_adapter_scapy_flow_quiet.csv
+/data/baseline/ethernet2_quiet.csv
+/data/baseline/ethernet2_flow_quiet.csv
+/data/baseline/ethernet2_scapy_flow_quiet.csv
+
+# Operating-system files
+.DS_Store
+Thumbs.db

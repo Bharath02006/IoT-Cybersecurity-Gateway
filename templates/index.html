@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#071329">
+  <title>IoT Network Security Gateway</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  <script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
+</head>
+<body>
+  <div class="app-shell" id="dashboard-top">
+    <aside class="sidebar" aria-label="Main navigation">
+      <a class="brand" href="#dashboard-top" aria-label="IoT Network Security Gateway dashboard">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" focusable="false">
+            <path d="M24 4 40 10v12c0 10-6.5 17-16 22C14.5 39 8 32 8 22V10L24 4Z" />
+            <path d="m17 24 5 5 10-11" />
+          </svg>
+        </span>
+        <span class="brand-copy"><strong>IoT Network</strong><small>Security Gateway</small></span>
+      </a>
+
+      <nav class="side-nav" aria-label="Dashboard sections">
+        <a class="nav-link is-current" href="#security-overview" aria-current="page">
+          <span class="nav-icon" aria-hidden="true">⌂</span><span>Dashboard</span>
+        </a>
+        <a class="nav-link" href="#network-traffic">
+          <span class="nav-icon" aria-hidden="true">⌁</span><span>Live Traffic</span>
+        </a>
+        <a class="nav-link" href="#security-activity">
+          <span class="nav-icon" aria-hidden="true">◉</span><span>Alerts</span>
+        </a>
+        <a class="nav-link" href="#attack-statistics">
+          <span class="nav-icon" aria-hidden="true">▥</span><span>Analytics</span>
+        </a>
+        <a class="nav-link" href="#settings">
+          <span class="nav-icon" aria-hidden="true">⚙</span><span>Settings</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-status">
+        <span id="sidebar-status-light" class="status-light" aria-hidden="true"></span>
+        <span><strong id="sidebar-system-state">Checking connection</strong><small>Gateway connection state</small></span>
+      </div>
+    </aside>
+
+    <main class="dashboard-main">
+      <header class="topbar">
+        <div class="page-title">
+          <span class="eyebrow">NETWORK OPERATIONS CENTER</span>
+          <h1>IoT Network Security Gateway</h1>
+          <p>Real-Time Traffic Monitoring <span aria-hidden="true">•</span> Anomaly Detection <span aria-hidden="true">•</span> Security Alerts</p>
+        </div>
+        <div class="topbar-status" aria-label="Gateway and hardware connection status">
+          <span class="connection-item"><span class="connection-dot" aria-hidden="true"></span><span id="gateway-status" class="status-badge status-unknown">Connecting</span></span>
+          <span class="connection-item"><span class="connection-dot" aria-hidden="true"></span><span id="esp32-2-status" class="status-badge status-unknown">ESP32-2 checking</span></span>
+          <span id="monitor-status" class="status-badge status-unknown">Monitoring starting</span>
+          <time id="server-time" class="server-time">Synchronizing gateway clock</time>
+        </div>
+      </header>
+
+      <section id="security-overview" class="metric-grid" aria-label="Live network metrics">
+        <article class="metric-card">
+          <span class="metric-icon icon-devices" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="3" y="4" width="12" height="10" rx="2"/><path d="M7 19h4m-2-5v5m8-9h4v10h-4z"/></svg>
+          </span>
+          <div class="metric-copy"><p class="metric-label">Connected Devices</p>
+            <strong id="summary-devices" class="metric-value">Count pending</strong>
+            <small id="devices-metric-note">Verified identities observed on the configured capture adapter</small></div>
+        </article>
+        <article class="metric-card">
+          <span class="metric-icon icon-packets" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/><circle cx="3" cy="12" r="1"/><circle cx="21" cy="12" r="1"/></svg>
+          </span>
+          <div class="metric-copy"><p class="metric-label">Packet Rate</p>
+            <strong id="summary-packet-rate" class="metric-value">Collecting sample</strong>
+            <small id="summary-packet-rate-note">Packets per second · latest measured window</small></div>
+        </article>
+        <article class="metric-card">
+          <span class="metric-icon icon-data" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M4 18h16M6 15l4-5 3 2 5-7"/><path d="M15 5h3v3"/></svg>
+          </span>
+          <div class="metric-copy"><p class="metric-label">Data Rate</p>
+            <strong id="summary-data-rate" class="metric-value">Collecting sample</strong>
+            <small id="summary-data-rate-note">KB/s · latest measured window</small></div>
+        </article>
+        <article class="metric-card metric-risk">
+          <span class="metric-icon icon-risk" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3 21 7v5c0 5-3.5 8-9 10-5.5-2-9-5-9-10V7l9-4Z"/><path d="m8.5 12 2.2 2.2 4.8-5"/></svg>
+          </span>
+          <div class="metric-copy"><p class="metric-label">Risk Level</p>
+            <strong id="summary-risk-level" class="metric-value">Analysis in progress</strong>
+            <small><span id="summary-risk-score">No score yet</span> <span aria-hidden="true">·</span> <span id="summary-risk-status">Current-window assessment</span></small>
+            <span id="summary-risk-note" class="metric-note">Collecting a complete assessment</span></div>
+        </article>
+      </section>
+
+      <section id="network-traffic" class="panel traffic-panel" aria-labelledby="traffic-title">
+        <div class="section-heading traffic-heading">
+          <div><span class="eyebrow">SCAPY / NPCAP · CAPTURE ADAPTER</span><h2 id="traffic-title">Live Network Traffic</h2>
+            <p class="section-subtitle">Measured packet and data rates from completed monitoring windows</p></div>
+          <span id="traffic-capture-status" class="status-badge status-unknown">Capture starting</span>
+        </div>
+        <div class="traffic-chart-summary">
+          <div><span class="summary-label">Latest measured window</span><strong id="traffic-rate">Measurement pending</strong></div>
+          <div><span class="summary-label">Cumulative captured events</span><strong id="traffic-event-count">Count pending</strong></div>
+        </div>
+        <div class="chart-legend" aria-label="Traffic graph legend">
+          <span><i class="legend-swatch legend-packets" aria-hidden="true"></i>Packet Rate (pkt/s)</span>
+          <span><i class="legend-swatch legend-data" aria-hidden="true"></i>Data Rate (KB/s)</span>
+        </div>
+        <div class="chart-wrap">
+          <svg id="traffic-chart" viewBox="0 0 1000 360" role="img" aria-labelledby="traffic-chart-title traffic-chart-desc" preserveAspectRatio="xMidYMid meet">
+            <title id="traffic-chart-title">Measured network packet and data rates</title>
+            <desc id="traffic-chart-desc">A two-line graph of actual timestamped capture-window measurements.</desc>
+          </svg>
+        </div>
+        <p id="traffic-caption" class="panel-footnote">Monitoring network traffic.</p>
+      </section>
+
+      <div class="content-grid">
+        <section id="latest-finding" class="panel latest-panel" aria-labelledby="latest-title">
+          <div class="section-heading"><div><span class="eyebrow">MOST RECENT RECORDED FINDING</span><h2 id="latest-title">Latest Security Alert</h2></div></div>
+          <div id="latest-security-alert" aria-live="polite"><p class="empty-state">Analysis in progress</p></div>
+        </section>
+
+        <section id="connected-devices" class="panel devices-panel" aria-labelledby="devices-title">
+          <div class="section-heading"><div><span class="eyebrow">IDENTITIES SEEN IN CAPTURED TRAFFIC</span><h2 id="devices-title">Device Activity</h2></div>
+            <span id="devices-count" class="section-note">Count pending</span></div>
+          <div id="network-device-list" class="device-grid">
+            <p class="empty-state">No verified device identity observed in captured adapter traffic yet.</p>
+          </div>
+          <div id="hardware-device-activity" class="hardware-device-activity"></div>
+        </section>
+      </div>
+
+      <div class="content-grid analytics-grid">
+        <section id="attack-statistics" class="panel" aria-labelledby="attack-statistics-title">
+          <div class="section-heading"><div><span class="eyebrow">RETAINED DETECTION RECORDS</span><h2 id="attack-statistics-title">Attack Statistics</h2></div>
+            <span id="attack-statistics-count" class="section-note">Records pending</span></div>
+          <div id="attack-statistics-content" class="statistics-grid"><p class="empty-state">Loading recorded findings</p></div>
+        </section>
+
+        <section id="system-components" class="panel" aria-labelledby="components-title">
+          <div class="section-heading"><div><span class="eyebrow">OPERATIONAL COMPONENTS</span><h2 id="components-title">Detection Summary</h2></div></div>
+          <div id="detection-summary" class="component-list">
+            <p class="empty-state">System component states are being checked</p>
+          </div>
+        </section>
+      </div>
+
+      <section id="security-activity" class="panel alerts-section" aria-labelledby="alerts-title">
+        <div class="section-heading"><div><span class="eyebrow">RECORDED SECURITY FINDINGS</span><h2 id="alerts-title">Security Alert History</h2></div>
+          <span id="alerts-status" class="section-note">Reviewing retained findings</span></div>
+        <p class="panel-footnote">Configured detection rules flagged unusual network activity for review. These indicators are not, by themselves, confirmation of an attack.</p>
+        <div class="security-alert-table-wrap">
+          <table class="security-alert-table" aria-label="Security alert history">
+            <thead>
+              <tr>
+                <th scope="col">Time</th>
+                <th scope="col">Detection Reason</th>
+                <th scope="col">Risk Level</th>
+                <th scope="col" class="numeric">Risk Score</th>
+                <th scope="col" class="numeric">Observed Value</th>
+                <th scope="col" class="numeric">Threshold</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody id="security-alerts" aria-live="polite"></tbody>
+          </table>
+        </div>
+        <p id="alerts-empty" class="empty-state">No threats detected in recorded findings.</p>
+        <div class="traffic-demo-activity">
+          <div class="section-heading demo-heading"><div><span class="eyebrow">PHYSICAL BUTTON SCENARIOS</span><h3>Traffic Demonstrations</h3></div></div>
+          <div id="traffic-demo-activity" class="security-alert-list">
+            <p class="empty-state">No button-triggered traffic demonstration recorded.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="settings" class="panel settings-panel" aria-labelledby="settings-title">
+        <div class="section-heading"><div><span class="eyebrow">READ-ONLY RUNTIME DETAILS</span><h2 id="settings-title">System Settings &amp; Components</h2></div></div>
+        <dl id="settings-summary" class="settings-grid"><div><dt>Monitoring window</dt><dd>Checking backend configuration</dd></div></dl>
+      </section>
+
+      <section id="system-status" class="system-banner" aria-labelledby="system-state-title">
+        <span id="system-state-icon" class="system-banner-icon" aria-hidden="true">●</span>
+        <div class="system-banner-copy"><span class="eyebrow">GATEWAY STATUS</span>
+          <h2 id="system-state-title">Establishing monitoring state</h2>
+          <p id="system-state-detail">Status will reflect the latest backend assessment.</p></div>
+        <div class="system-banner-hardware"><span>ESP32-2 hardware</span><strong id="system-hardware-status">Connection checking</strong></div>
+      </section>
+      <footer class="dashboard-footer"><span>IoT Network Security Gateway</span><time id="footer-time">Live system status</time></footer>
+    </main>
+  </div>
+</body>
+</html>

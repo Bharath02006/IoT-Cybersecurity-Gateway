@@ -1,0 +1,8 @@
+# Packages for the laptop gateway. Not installed in this step.
+# Later: pip install -r requirements.txt
+
+flask>=3.0
+scikit-learn>=1.5
+joblib>=1.4
+pyserial>=3.5
+scapy>=2.8.0
